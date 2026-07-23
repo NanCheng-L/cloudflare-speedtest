@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cloudflare 优选 IP 扫描工具</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f0f0f;
+            color: #e0e0e0;
+            min-height: 100vh;
+        }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        
+        header {
+            text-align: center;
+            padding: 24px 0;
+            border-bottom: 1px solid #333;
+            margin-bottom: 24px;
+        }
+        h1 { font-size: 24px; font-weight: 600; color: #fff; }
+        .subtitle { color: #888; margin-top: 8px; font-size: 14px; }
+        
+        /* 参数设置面板 */
+        .panel {
+            background: #1a1a1a;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .panel-title {
+            font-size: 16px;
+            font-weight: 500;
+            margin-bottom: 16px;
+            color: #fff;
+        }
+        
+        .params-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        .param-item {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .param-label {
+            font-size: 13px;
+            color: #888;
+        }
+        .param-label .param-desc {
+            color: #666;
+            font-size: 11px;
+        }
+        .param-input {
+            background: #252525;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 10px 12px;
+            color: #fff;
+            font-size: 14px;
+            transition: border-color 0.2s;
+        }
+        .param-input:focus {
+            outline: none;
+            border-color: #f97316;
+        }
+        .param-input::placeholder {
+            color: #555;
+        }
+        .param-input::-webkit-outer-spin-button,
+        .param-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .param-input[type=number] {
+            -moz-appearance: textfield;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .btn {
+            padding: 10px 24px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: #f97316;
+            color: #fff;
+        }
+        .btn-primary:hover { background: #ea580c; }
+        .btn-primary:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+        .btn-secondary {
+            background: #333;
+            color: #ccc;
+        }
+        .btn-secondary:hover { background: #444; }
+        .btn-danger {
+            background: #dc2626;
+            color: #fff;
+        }
+        .btn-danger:hover { background: #b91c1c; }
+        
+        /* 进度面板 */
+        .progress-panel {
+            display: none;
+        }
+        .progress-panel.active {
+            display: block;
+        }
+        .progress-log {
+            background: #0a0a0a;
+            border-radius: 8px;
+            padding: 16px;
+            max-height: 150px;
+            overflow: auto;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .progress-log::-webkit-scrollbar {
+            width: 6px;
+        }
+        .progress-log::-webkit-scrollbar-track {
+            background: #1a1a1a;
+        }
+        .progress-log::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 3px;
+        }
+        .log-line {
+            color: #888;
+        }
+        .log-line.highlight {
+            color: #4ade80;
+        }
+        .log-line.error {
+            color: #f87171;
+        }
+        
+        /* 结果表格 */
+        .results-panel {
+            display: none;
+        }
+        .results-panel.active {
+            display: block;
+        }
+        .results-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        .results-count {
+            font-size: 14px;
+            color: #888;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #1a1a1a;
+            border-radius: 8px;
+            overflow: hidden;
+            table-layout: fixed;
+        }
+        thead { background: #222; }
+        th {
+            padding: 12px 12px;
+            text-align: left;
+            font-weight: 500;
+            color: #aaa;
+            font-size: 13px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        th:nth-child(2) { width: 25%; }
+        th:nth-child(7) { width: 100px; }
+        th:hover { color: #f97316; }
+        th.sorted-asc::after { content: ' ▲'; color: #f97316; }
+        th.sorted-desc::after { content: ' ▼'; color: #f97316; }
+        td {
+            padding: 12px 12px;
+            border-top: 1px solid #2a2a2a;
+            font-size: 14px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        tr:hover { background: #222; }
+        
+        .ip { font-family: 'SF Mono', Monaco, monospace; color: #60a5fa; }
+        .speed { color: #4ade80; font-weight: 600; }
+        .speed.low { color: #fbbf24; }
+        .speed.vlow { color: #f87171; }
+        .delay { color: #c084fc; }
+        .region {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: #333;
+            font-size: 12px;
+        }
+        .rank { color: #666; font-size: 13px; }
+        .rank-1 { color: #fbbf24; font-weight: 700; }
+        .rank-2 { color: #94a3b8; font-weight: 600; }
+        .rank-3 { color: #cd7f32; font-weight: 600; }
+        
+        .copy-btn {
+            background: none;
+            border: 1px solid #444;
+            color: #888;
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .copy-btn:hover { border-color: #f97316; color: #f97316; }
+        .copy-btn.copied { border-color: #4ade80; color: #4ade80; }
+        
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .history-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+        .history-tab {
+            padding: 6px 14px;
+            border-radius: 6px;
+            background: #252525;
+            color: #888;
+            cursor: pointer;
+            font-size: 13px;
+            border: 1px solid #333;
+            transition: all 0.2s;
+        }
+        .history-tab:hover {
+            border-color: #f97316;
+            color: #f97316;
+        }
+        .history-tab.active {
+            background: #f97316;
+            color: #fff;
+            border-color: #f97316;
+        }
+        
+        footer {
+            text-align: center;
+            padding: 30px 0;
+            color: #555;
+            font-size: 13px;
+        }
+        
+        @media (max-width: 768px) {
+            .container { padding: 12px; }
+            .params-grid { grid-template-columns: 1fr 1fr; }
+            th, td { padding: 8px 10px; font-size: 12px; }
+            .history-tabs { gap: 6px; }
+            .history-tab { padding: 4px 10px; font-size: 12px; }
+        }
+        
+        @media (max-width: 480px) {
+            .params-grid { grid-template-columns: 1fr; }
+            table { font-size: 12px; }
+            th, td { padding: 6px 8px; }
+            .copy-btn { padding: 2px 6px; font-size: 11px; white-space: nowrap; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Cloudflare 优选 IP 扫描工具</h1>
+            <div class="subtitle">配置参数 · 实时进度 · 一键复制</div>
+        </header>
+        
+        <!-- 参数设置 -->
+        <div class="panel">
+            <div class="panel-title">扫描参数</div>
+            <div class="params-grid">
+                <div class="param-item">
+                    <label class="param-label">
+                        最低延迟 (ms)
+                        <span class="param-desc">-tll</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-tll" placeholder="80">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        最高延迟 (ms)
+                        <span class="param-desc">-tl</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-tl" placeholder="220">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        丢包容忍 (%)
+                        <span class="param-desc">-tlr</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-tlr" placeholder="0" step="0.1">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        最低下载速度 (MB/s)
+                        <span class="param-desc">-sl</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-sl" placeholder="2" step="0.1">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        下载测速数量
+                        <span class="param-desc">-dn</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-dn" placeholder="10">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        下载测速时间 (秒)
+                        <span class="param-desc">-dt</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-dt" placeholder="10">
+                </div>
+                <div class="param-item">
+                    <label class="param-label">
+                        测速端口
+                        <span class="param-desc">-tp</span>
+                    </label>
+                    <input type="number" class="param-input" id="param-tp" placeholder="443">
+                </div>
+            </div>
+            <div class="button-group">
+                <button class="btn btn-primary" id="btn-scan">开始扫描</button>
+                <button class="btn btn-danger" id="btn-cancel" style="display:none">取消扫描</button>
+                <button class="btn btn-secondary" id="btn-reset">重置默认</button>
+            </div>
+        </div>
+        
+        <!-- 进度显示 -->
+        <div class="panel progress-panel" id="progress-panel">
+            <div class="panel-title">扫描进度</div>
+            <div class="progress-log" id="progress-log"></div>
+        </div>
+        
+        <!-- 结果显示 -->
+        <div class="panel results-panel" id="results-panel">
+            <div class="results-header">
+                <div class="panel-title" style="margin-bottom:0">扫描结果</div>
+                <div class="results-count" id="results-count"></div>
+            </div>
+            <div class="history-tabs" id="history-tabs"></div>
+            <div id="results-table"></div>
+        </div>
+        
+        <footer>
+            Powered by CloudflareSpeedTest
+        </footer>
+    </div>
+
+    <script>
+        // ============ 状态 ============
+        let defaultParams = {};
+        let results = [];
+        let sortField = 'speed';
+        let sortDir = 'desc';
+        let eventSource = null;
+        let historyData = {};  // 按日期存储历史数据
+        let currentDate = '';  // 当前选中的日期
+        
+        // ============ 初始化 ============
+        async function init() {
+            // 获取默认参数
+            try {
+                const res = await fetch('/api/default-params');
+                defaultParams = await res.json();
+                resetParams();
+            } catch (e) {
+                console.error('获取默认参数失败');
+            }
+            
+            // 连接 SSE
+            connectSSE();
+            
+            // 加载历史数据
+            await loadHistory();
+            
+            // 绑定事件
+            document.getElementById('btn-scan').addEventListener('click', startScan);
+            document.getElementById('btn-cancel').addEventListener('click', cancelScan);
+            document.getElementById('btn-reset').addEventListener('click', resetParams);
+        }
+        
+        // ============ 加载历史数据 ============
+        async function loadHistory() {
+            try {
+                console.log('开始加载历史数据...');
+                const indexRes = await fetch('/data/index.json?' + Date.now());
+                if (!indexRes.ok) {
+                    console.log('索引文件不存在');
+                    return;
+                }
+                
+                const files = await indexRes.json();
+                console.log('索引文件列表:', files);
+                if (!files || files.length === 0) {
+                    console.log('无历史文件');
+                    return;
+                }
+                
+                historyData = {};
+                
+                // 加载所有历史文件
+                for (const file of files) {
+                    console.log('加载文件:', file);
+                    const dataRes = await fetch(`/data/${file}?${Date.now()}`);
+                    if (dataRes.ok) {
+                        const data = await dataRes.json();
+                        console.log('文件数据:', file, data);
+                        if (data.results && data.results.length > 0) {
+                            const key = file.replace('result-', '').replace('.json', '');
+                            historyData[key] = data;
+                        }
+                    }
+                }
+                
+                console.log('历史数据:', historyData);
+                
+                // 渲染 tabs
+                renderHistoryTabs();
+                
+                // 显示最新的一条（按时间倒序）
+                const dates = Object.keys(historyData).sort((a, b) => b.localeCompare(a));
+                if (dates.length > 0) {
+                    switchToDate(dates[0]);
+                }
+            } catch (e) {
+                console.error('加载历史数据失败:', e);
+            }
+        }
+        
+        // ============ 渲染历史记录 Tab ============
+        function renderHistoryTabs() {
+            const container = document.getElementById('history-tabs');
+            console.log('渲染 tabs，容器:', container);
+            const keys = Object.keys(historyData);
+            console.log('tabs keys:', keys);
+            
+            if (keys.length === 0) {
+                container.innerHTML = '';
+                return;
+            }
+            
+            // 按时间倒序排列（最新的在前面）
+            keys.sort((a, b) => b.localeCompare(a));
+            
+            // 生成 tab，显示 updateTime 而不是 key
+            const html = keys.map((key, i) => {
+                const data = historyData[key];
+                const displayText = data.updateTime || key;
+                console.log('tab:', key, displayText);
+                return `<div class="history-tab ${i === 0 ? 'active' : ''}" data-key="${key}">${displayText}</div>`;
+            }).join('');
+            
+            container.innerHTML = html;
+            console.log('tabs HTML:', container.innerHTML);
+            
+            // 绑定点击事件
+            container.querySelectorAll('.history-tab').forEach(tab => {
+                tab.addEventListener('click', () => {
+                    switchToDate(tab.dataset.key);
+                });
+            });
+        }
+        
+        // ============ 切换日期 ============
+        function switchToDate(key) {
+            currentDate = key;
+            
+            // 更新 tab 样式
+            document.querySelectorAll('.history-tab').forEach(tab => {
+                tab.classList.toggle('active', tab.dataset.key === key);
+            });
+            
+            // 显示结果面板
+            document.getElementById('results-panel').classList.add('active');
+            
+            // 显示该日期的数据
+            const data = historyData[key];
+            if (data && data.results) {
+                results = data.results;
+                sortField = 'speed';
+                sortDir = 'desc';
+                document.getElementById('results-count').textContent = `共 ${results.length} 个节点`;
+                renderResults();
+            }
+        }
+        
+        // ============ SSE 连接 ============
+        function connectSSE() {
+            eventSource = new EventSource('/api/progress');
+            
+            eventSource.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                handleSSEMessage(data);
+            };
+            
+            eventSource.onerror = () => {
+                console.log('SSE 连接断开，3秒后重连...');
+                eventSource.close();
+                setTimeout(connectSSE, 3000);
+            };
+        }
+        
+        function handleSSEMessage(data) {
+            switch (data.type) {
+                case 'connected':
+                    addLog('已连接到服务器', 'highlight');
+                    break;
+                case 'start':
+                    clearLog();
+                    addLog('开始扫描...', 'highlight');
+                    addLog(`参数: ${data.args.join(' ')}`);
+                    break;
+                case 'progress':
+                    addLog(data.message);
+                    break;
+                case 'error':
+                    addLog(data.message, 'error');
+                    break;
+                case 'cancelled':
+                    addLog('扫描已取消', 'error');
+                    setScanning(false);
+                    break;
+                case 'complete':
+                    clearLog();
+                    addLog(`扫描完成，共 ${data.results.length} 个节点`, 'highlight');
+                    // 生成当前时间作为 updateTime
+                    const now = new Date().toLocaleString('zh-CN');
+                    showResults(data.results, now);
+                    setScanning(false);
+                    break;
+            }
+        }
+        
+        // ============ 参数操作 ============
+        function resetParams() {
+            Object.keys(defaultParams).forEach(key => {
+                const input = document.getElementById(`param-${key}`);
+                if (input) input.value = defaultParams[key];
+            });
+        }
+        
+        function getParams() {
+            const params = {};
+            Object.keys(defaultParams).forEach(key => {
+                const input = document.getElementById(`param-${key}`);
+                if (input && input.value.trim()) {
+                    params[key] = input.value.trim();
+                }
+            });
+            return params;
+        }
+        
+        // ============ 扫描控制 ============
+        async function startScan() {
+            const params = getParams();
+            
+            // 清空进度日志，但保留结果面板
+            clearLog();
+            
+            setScanning(true);
+            
+            try {
+                await fetch('/api/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(params),
+                });
+            } catch (e) {
+                addLog(`请求失败: ${e.message}`, 'error');
+                setScanning(false);
+            }
+        }
+        
+        async function cancelScan() {
+            try {
+                await fetch('/api/cancel', { method: 'POST' });
+            } catch (e) {
+                addLog(`取消失败: ${e.message}`, 'error');
+            }
+        }
+        
+        function setScanning(scanning) {
+            document.getElementById('btn-scan').disabled = scanning;
+            document.getElementById('btn-cancel').style.display = scanning ? 'inline-block' : 'none';
+            // 扫描过程中显示进度面板，完成后保持显示
+            if (scanning) {
+                document.getElementById('progress-panel').classList.add('active');
+            }
+        }
+        
+        // ============ 日志显示 ============
+        let logLines = [];
+        
+        function addLog(message, type = '') {
+            const log = document.getElementById('progress-log');
+            
+            // 检测是否是进度条行（包含 / 和 [）
+            const isProgressBar = /\d+\s*\/\s*\d+.*\[/.test(message);
+            
+            // 如果是进度条，更新最后一行
+            if (isProgressBar && logLines.length > 0) {
+                const lastLine = logLines[logLines.length - 1];
+                if (lastLine.isProgress && lastLine.element) {
+                    lastLine.element.textContent = message;
+                    log.scrollTop = log.scrollHeight;
+                    return;
+                }
+            }
+            
+            // 创建新行
+            const line = document.createElement('div');
+            line.className = `log-line ${type}`;
+            line.textContent = message;
+            log.appendChild(line);
+            logLines.push({ element: line, message, isProgress: isProgressBar });
+            
+            // 保留最近 20 行
+            while (logLines.length > 20) {
+                const removed = logLines.shift();
+                if (removed.element && removed.element.parentNode) {
+                    removed.element.parentNode.removeChild(removed.element);
+                }
+            }
+            
+            log.scrollTop = log.scrollHeight;
+        }
+        
+        function clearLog() {
+            document.getElementById('progress-log').innerHTML = '';
+            logLines = [];
+        }
+        
+        // ============ 结果显示 ============
+        function showResults(data, updateTime) {
+            results = data;
+            sortField = 'speed';
+            sortDir = 'desc';
+            
+            // 如果有更新时间，更新历史记录
+            if (updateTime) {
+                historyData[updateTime] = { results: data, updateTime };
+                renderHistoryTabs();
+                switchToDate(updateTime);
+            }
+            
+            document.getElementById('results-panel').classList.add('active');
+            document.getElementById('results-count').textContent = `共 ${results.length} 个节点`;
+            
+            renderResults();
+        }
+        
+        function renderResults() {
+            const sorted = [...results].sort((a, b) => {
+                let va = parseFloat(a[sortField]) || 0;
+                let vb = parseFloat(b[sortField]) || 0;
+                if (sortField === 'ip' || sortField === 'region' || sortField === 'regionCn') {
+                    va = a[sortField]; vb = b[sortField];
+                    return sortDir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
+                }
+                return sortDir === 'asc' ? va - vb : vb - va;
+            });
+            
+            const ths = [
+                { key: 'ip', label: 'IP 地址' },
+                { key: 'speed', label: '下载速度 (MB/s)' },
+                { key: 'delay', label: '延迟 (ms)' },
+                { key: 'loss', label: '丢包率' },
+                { key: 'regionCn', label: '地区' },
+            ];
+            
+            let html = `<table><thead><tr><th style="width:50px">#</th>`;
+            ths.forEach(t => {
+                const cls = sortField === t.key ? (sortDir === 'asc' ? 'sorted-asc' : 'sorted-desc') : '';
+                html += `<th class="${cls}" onclick="sortBy('${t.key}')">${t.label}</th>`;
+            });
+            html += `<th>操作</th></tr></thead><tbody>`;
+            
+            sorted.forEach((r, i) => {
+                const speed = parseFloat(r.speed);
+                const speedCls = speed >= 10 ? '' : speed >= 5 ? 'low' : 'vlow';
+                const rankCls = i < 3 ? `rank-${i + 1}` : '';
+                html += `
+                    <tr>
+                        <td class="rank ${rankCls}">${i + 1}</td>
+                        <td class="ip">${r.ip}</td>
+                        <td class="speed ${speedCls}">${r.speed}</td>
+                        <td class="delay">${r.delay}</td>
+                        <td>${r.loss}%</td>
+                        <td><span class="region">${r.regionCn || r.region}</span></td>
+                        <td><button class="copy-btn" onclick="copyIP(this, '${r.ip}')">复制</button></td>
+                    </tr>`;
+            });
+            
+            html += '</tbody></table>';
+            document.getElementById('results-table').innerHTML = html;
+        }
+        
+        function sortBy(field) {
+            if (sortField === field) {
+                sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortField = field;
+                sortDir = field === 'ip' || field === 'region' || field === 'regionCn' ? 'asc' : 'desc';
+            }
+            renderResults();
+        }
+        
+        function copyIP(btn, ip) {
+            navigator.clipboard.writeText(ip).then(() => {
+                btn.textContent = '已复制';
+                btn.classList.add('copied');
+                setTimeout(() => {
+                    btn.textContent = '复制';
+                    btn.classList.remove('copied');
+                }, 1500);
+            });
+        }
+        
+        // 启动
+        init();
+    </script>
+</body>
+</html>
